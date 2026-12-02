@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runAcpSubagent } from '../src/acp-client.js'
+import { resolveCommandSpec } from '../src/cli-detect.js'
 import type { AcpStreamEvent } from '../src/types.js'
 
 const tempDirs: string[] = []
@@ -24,6 +25,22 @@ afterEach(() => {
 })
 
 describe('acp-client', () => {
+  it('resolves Grok Build ACP and rejects Claude Code CLI preset or custom commands', () => {
+    const grok = resolveCommandSpec({
+      engine: 'grok-build-acp', mode: 'readonly', cwd: '/tmp/project', prompt: 'Inspect',
+    }, { env: { PATH: '/usr/bin' } })
+    expect(grok.command).toBe('grok')
+    expect(grok.args).toEqual(['agent', 'stdio'])
+    expect(grok.transport).toBe('acp-stdio')
+
+    expect(() => resolveCommandSpec({
+      engine: 'claude-code-acp', mode: 'readonly', cwd: '/tmp/project', prompt: 'Inspect',
+    })).toThrow(/strictly prohibited/)
+    expect(() => resolveCommandSpec({
+      engine: 'custom', command: '/usr/local/bin/claude', mode: 'readonly', cwd: '/tmp/project', prompt: 'Inspect',
+    })).toThrow(/strictly prohibited/)
+  })
+
   it('speaks ACP JSON-RPC 2.0 over stdio, streams session/update, and scrubs child env', async () => {
     const { dir, scriptPath } = createTempScript(
       'mock-acp.mjs',

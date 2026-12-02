@@ -13,6 +13,7 @@ export interface CliDetectOptions {
   readonly geminiCommand?: string
   readonly codexAcpCommand?: string
   readonly codexCommand?: string
+  readonly grokCommand?: string
 }
 
 export interface ResolvedCommandSpec {
@@ -74,6 +75,14 @@ export function resolveExecutable(
   return undefined
 }
 
+function assertClaudeCodeIsNotRequested(engine: string, command?: string): void {
+  const commandName = command?.split(/[\\/]/).pop()?.toLowerCase().replace(/\.(cmd|exe|bat|ps1)$/i, '')
+  if (/claude(?:-code)?(?:-acp)?/.test(engine.toLowerCase()) ||
+      (commandName !== undefined && /^(?:claude|claude-code|claude-code-acp)$/.test(commandName))) {
+    throw new Error('Claude Code CLI is strictly prohibited by the ACP policy')
+  }
+}
+
 async function readCliVersion(
   binaryPath: string,
   env: Record<string, string>,
@@ -106,6 +115,8 @@ export async function detectLocalClis(
   const geminiPath = resolveExecutable(geminiCmd, sourceEnv)
   const codexAcpPath = resolveExecutable(codexAcpCmd, sourceEnv)
   const codexPath = codexAcpPath ? undefined : resolveExecutable(codexCmd, sourceEnv)
+  const grokCmd = options.grokCommand ?? 'grok'
+  const grokPath = resolveExecutable(grokCmd, sourceEnv)
 
   const [geminiVersion, codexVersion] = await Promise.all([
     geminiPath ? readCliVersion(geminiPath, scrubbed) : Promise.resolve(undefined),
@@ -142,6 +153,14 @@ export async function detectLocalClis(
           ...(codexVersion ? { version: codexVersion } : {}),
           transport: codexPath ? 'codex-exec-json' : 'acp-stdio',
         },
+    {
+      engine: 'grok-build-acp',
+      command: grokCmd,
+      ...(grokPath ? { resolvedPath: grokPath } : {}),
+      available: grokPath !== undefined,
+      ...(grokPath ? await readCliVersion(grokPath, scrubbed).then((version) => version ? { version } : {}) : {}),
+      transport: 'acp-stdio',
+    },
   ]
 }
 
@@ -151,6 +170,7 @@ export function resolveCommandSpec(
 ): ResolvedCommandSpec {
   const env = options.env ?? process.env
   const extraArgs = request.args ?? []
+  assertClaudeCodeIsNotRequested(request.engine, request.command)
 
   if (request.engine === 'gemini-acp') {
     const command = request.command ?? options.geminiCommand ?? 'gemini'
@@ -202,6 +222,16 @@ export function resolveCommandSpec(
       resolvedPath: resolveExecutable(command, env),
       transport: 'codex-exec-json',
       args: ['exec', '--json', '--sandbox', sandbox, '-C', request.cwd, ...modelArgs, ...extraArgs, request.prompt],
+    }
+  }
+
+  if (request.engine === 'grok-build-acp') {
+    const command = request.command ?? options.grokCommand ?? 'grok'
+    return {
+      command,
+      resolvedPath: resolveExecutable(command, env),
+      transport: 'acp-stdio',
+      args: ['agent', 'stdio', ...extraArgs],
     }
   }
 

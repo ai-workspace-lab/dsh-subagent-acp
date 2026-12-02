@@ -126,11 +126,11 @@ export function registerAcpTools(
   safeRegister({
     name: 'acp_readonly_run',
     description:
-      'Run an external ACP subagent (gemini-acp, codex-acp, or custom) in strict read-only inspection mode with scrubbed environment.',
+      'Run an external ACP subagent (gemini-acp, codex-acp, grok-build-acp, or custom) in strict read-only inspection mode with scrubbed environment. Claude Code CLI is prohibited.',
     parameters: {
       type: 'object',
       properties: {
-        engine: { type: 'string', description: 'Engine preset: gemini-acp, codex-acp, or custom' },
+        engine: { type: 'string', description: 'Engine preset: gemini-acp, codex-acp, grok-build-acp, or custom; Claude Code CLI is prohibited' },
         prompt: { type: 'string', description: 'Read-only investigation or diagnostics prompt' },
         cwd: { type: 'string', description: 'Working directory (defaults to process cwd)' },
         model: { type: 'string', description: 'Optional model override' },
@@ -163,7 +163,7 @@ export function registerAcpTools(
     parameters: {
       type: 'object',
       properties: {
-        engine: { type: 'string', description: 'Engine preset: gemini-acp, codex-acp, or custom' },
+        engine: { type: 'string', description: 'Engine preset: gemini-acp, codex-acp, grok-build-acp, or custom; Claude Code CLI is prohibited' },
         prompt: { type: 'string', description: 'Repair task instructions' },
         repoDir: { type: 'string', description: 'Git repository directory' },
         baseRef: { type: 'string', description: 'Base git ref (defaults to main)' },
@@ -216,7 +216,7 @@ export function registerAcpSubagentProviders(
   }
 
   const disposers: Array<() => void> = []
-  for (const engine of ['gemini-acp', 'codex-acp'] as const) {
+  for (const engine of ['gemini-acp', 'codex-acp', 'grok-build-acp'] as const) {
     try {
       const maybeDispose = subagents.registerProvider({
         name: engine,

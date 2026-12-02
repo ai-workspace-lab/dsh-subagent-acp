@@ -82,6 +82,7 @@ describe('dsh-subagent-acp Cordis plugin', () => {
     expect(registeredTools.has('acp_worktree_repair')).toBe(true)
     expect(registeredProviders.has('gemini-acp')).toBe(true)
     expect(registeredProviders.has('codex-acp')).toBe(true)
+    expect(registeredProviders.has('grok-build-acp')).toBe(true)
 
     const statusHandler = routes.get('/plugins/subagent-acp/status')
     expect(statusHandler).toBeTypeOf('function')
@@ -109,7 +110,7 @@ describe('dsh-subagent-acp Cordis plugin', () => {
     expect(statusCode).toBe(200)
     const parsed = JSON.parse(rawBody) as AcpStatusResponse
     expect(parsed.plugin).toBe('@ai-workspace-lab/dsh-subagent-acp')
-    expect(parsed.engines).toEqual(['gemini-acp', 'codex-acp', 'custom'])
+    expect(parsed.engines).toEqual(['gemini-acp', 'codex-acp', 'grok-build-acp', 'custom'])
     expect(parsed.modes).toEqual(['readonly', 'worktree_repair'])
     expect(Array.isArray(parsed.clis)).toBe(true)
 
@@ -140,6 +141,6 @@ describe('dsh-subagent-acp Cordis plugin', () => {
     expect(geminiCli?.transport).toBe('acp-stdio')
 
     const realHostClis = await detectLocalClis()
-    expect(realHostClis).toHaveLength(2)
+    expect(realHostClis).toHaveLength(3)
   })
 })

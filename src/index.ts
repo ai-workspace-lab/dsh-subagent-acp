@@ -37,7 +37,7 @@ export const name = '@ai-workspace-lab/dsh-subagent-acp'
 export const inject: string[] = []
 
 const PLUGIN_VERSION = '0.1.0'
-const SUPPORTED_ENGINES = ['gemini-acp', 'codex-acp', 'custom'] as const
+const SUPPORTED_ENGINES = ['gemini-acp', 'codex-acp', 'grok-build-acp', 'custom'] as const
 const SUPPORTED_MODES = ['readonly', 'worktree_repair'] as const
 
 export const Config = z.object({
@@ -47,6 +47,7 @@ export const Config = z.object({
   geminiCommand: z.string().default('gemini'),
   codexAcpCommand: z.string().default('codex-acp'),
   codexCommand: z.string().default('codex'),
+  grokCommand: z.string().default('grok'),
 })
 
 export class WorkbenchAcpService
@@ -71,6 +72,7 @@ export class WorkbenchAcpService
       geminiCommand: this.#config.geminiCommand,
       codexAcpCommand: this.#config.codexAcpCommand,
       codexCommand: this.#config.codexCommand,
+      grokCommand: this.#config.grokCommand,
       disposeGraceMs: this.#config.disposeGraceMs,
     }
   }
@@ -80,6 +82,7 @@ export class WorkbenchAcpService
       geminiCommand: this.#config.geminiCommand,
       codexAcpCommand: this.#config.codexAcpCommand,
       codexCommand: this.#config.codexCommand,
+      grokCommand: this.#config.grokCommand,
     })
   }
 
