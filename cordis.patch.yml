@@ -1,0 +1,5 @@
+# Optional standalone ACP Subagent plugin for DeepSeek Harness (dsh).
+# Not bundled by default; installable and removable via dshmarket or dsh CLI.
+- insert:
+    - id: subagent-acp
+      name: '@ai-workspace-lab/dsh-subagent-acp'
