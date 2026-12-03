@@ -179,6 +179,7 @@ export async function detectLocalClis(
         {
           engine: cli.engine,
           command: cli.resolvedPath ?? cli.command,
+          transport: cli.transport,
           cwd: os.tmpdir(),
           mode: 'readonly',
           prompt: '',
@@ -232,10 +233,17 @@ export function resolveCommandSpec(
     const codexCmd = options.codexCommand ?? 'codex'
     const codexAcpPath = resolveExecutable(codexAcpCmd, env)
 
+    const normalizeBinName = (value: string) =>
+      path.basename(value).toLowerCase().replace(/\.(cmd|exe|bat|ps1)$/i, '')
+    const isCodexAcpCommand =
+      request.command !== undefined &&
+      (request.command === codexAcpCmd ||
+        (codexAcpPath !== undefined && request.command === codexAcpPath) ||
+        normalizeBinName(request.command) === normalizeBinName(codexAcpCmd))
     const useAcp =
       request.transport === 'acp-stdio' ||
       (!request.transport &&
-        (request.command === codexAcpCmd || (!request.command && codexAcpPath !== undefined)))
+        (isCodexAcpCommand || (!request.command && codexAcpPath !== undefined)))
 
     if (useAcp) {
       const command = request.command ?? codexAcpCmd
