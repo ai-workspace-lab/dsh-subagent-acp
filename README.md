@@ -20,6 +20,12 @@ Optional standalone ACP (Agent Client Protocol) subagent plugin for **DeepSeek H
 
 ![ACP / Headless Code Agent status card in XWorkmate](assets/screenshot-1.jpg)
 
+## Quick Prompt（C+V 直接执行）
+
+```text
+调用 antigravity-acp（只读 plan 模式）在隔离 worktree 中排查当前仓库接口报错根因，给出最小修复方案与回归单测清单，先不要合并 main。
+```
+
 ## Registered Tools & Services
 
 - Service: `subagentAcp` (`WorkbenchAcpService`)
