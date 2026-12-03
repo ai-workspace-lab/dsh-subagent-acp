@@ -60,6 +60,9 @@ export interface AcpDetectedCli {
   readonly available: boolean
   readonly version?: string
   readonly transport: AcpTransportKind
+  readonly acpReady?: boolean
+  readonly authMethods?: readonly string[]
+  readonly acpReason?: string
 }
 
 export interface AcpVerificationCheck {
@@ -107,6 +110,7 @@ export interface AcpStatusResponse {
   readonly engines: readonly string[]
   readonly modes: readonly AcpRunMode[]
   readonly clis: readonly AcpDetectedCli[]
+  readonly recommendedEngine?: string
 }
 
 export interface SubagentAcpConfig {

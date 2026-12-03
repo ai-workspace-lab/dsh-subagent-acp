@@ -39,9 +39,30 @@ export const inject: string[] = []
 const PLUGIN_VERSION = '0.1.0'
 const SUPPORTED_ENGINES = ['gemini-acp', 'codex-acp', 'grok-build-acp', 'custom'] as const
 const SUPPORTED_MODES = ['readonly', 'worktree_repair'] as const
+const AUTO_ENGINE_PRIORITY = ['codex-acp', 'grok-build-acp', 'gemini-acp'] as const
+const STATUS_CACHE_TTL_MS = 60_000
+
+export function selectRecommendedEngine(
+  clis: readonly AcpDetectedCli[],
+): string | undefined {
+  for (const engine of AUTO_ENGINE_PRIORITY) {
+    const match = clis.find(
+      (c) => c.engine === engine && c.available && c.transport === 'acp-stdio' && c.acpReady === true,
+    )
+    if (match) return match.engine
+  }
+  for (const engine of AUTO_ENGINE_PRIORITY) {
+    const match = clis.find(
+      (c) => c.engine === engine && c.available && c.transport === 'acp-stdio',
+    )
+    if (match) return match.engine
+  }
+  const fallback = clis.find((c) => c.available)
+  return fallback?.engine
+}
 
 export const Config = z.object({
-  defaultEngine: z.string().default('gemini-acp'),
+  defaultEngine: z.string().default('auto'),
   defaultTimeoutMs: z.number().default(300_000),
   disposeGraceMs: z.number().default(2_000),
   geminiCommand: z.string().default('gemini'),
@@ -56,6 +77,8 @@ export class WorkbenchAcpService
 {
   readonly #config: SubagentAcpConfig
   #subprocess?: SubprocessLikeService
+  #cachedStatus?: { readonly at: number; readonly clis: AcpDetectedCli[] }
+  #inflightProbe?: Promise<AcpDetectedCli[]>
 
   constructor(ctx: Context, config: Partial<SubagentAcpConfig> = {}) {
     super(ctx, 'subagentAcp')
@@ -77,31 +100,62 @@ export class WorkbenchAcpService
     }
   }
 
-  async detectClis(): Promise<AcpDetectedCli[]> {
+  async detectClis(probeAcp = false): Promise<AcpDetectedCli[]> {
     return detectLocalClis({
       geminiCommand: this.#config.geminiCommand,
       codexAcpCommand: this.#config.codexAcpCommand,
       codexCommand: this.#config.codexCommand,
       grokCommand: this.#config.grokCommand,
+      probeAcp,
     })
   }
 
+  async #getProbedClisCached(): Promise<AcpDetectedCli[]> {
+    const now = Date.now()
+    if (this.#cachedStatus && now - this.#cachedStatus.at < STATUS_CACHE_TTL_MS) {
+      return this.#cachedStatus.clis
+    }
+    if (!this.#inflightProbe) {
+      this.#inflightProbe = this.detectClis(true)
+        .then((clis) => {
+          this.#cachedStatus = { at: Date.now(), clis }
+          return clis
+        })
+        .finally(() => {
+          this.#inflightProbe = undefined
+        })
+    }
+    return this.#inflightProbe
+  }
+
   async getStatus(): Promise<AcpStatusResponse> {
-    const clis = await this.detectClis()
+    const clis = await this.#getProbedClisCached()
+    const recommendedEngine = selectRecommendedEngine(clis)
     return {
       plugin: name,
       version: PLUGIN_VERSION,
       engines: [...SUPPORTED_ENGINES],
       modes: [...SUPPORTED_MODES],
       clis,
+      ...(recommendedEngine ? { recommendedEngine } : {}),
     }
   }
 
+  async #resolveEngine(requested?: string): Promise<string> {
+    const trimmed = requested?.trim()
+    if (trimmed && trimmed !== 'auto') return trimmed
+    const configured = this.#config.defaultEngine?.trim()
+    if (configured && configured !== 'auto') return configured
+    const clis = await this.#getProbedClisCached()
+    return selectRecommendedEngine(clis) ?? 'codex-acp'
+  }
+
   async runSubagent(request: AcpRunRequest): Promise<AcpRunResult> {
+    const engine = await this.#resolveEngine(request.engine)
     return runAcpSubagent(
       {
         ...request,
-        engine: request.engine || this.#config.defaultEngine || 'gemini-acp',
+        engine,
         timeoutMs: request.timeoutMs ?? this.#config.defaultTimeoutMs,
       },
       this.#clientOptions(),
@@ -121,10 +175,11 @@ export class WorkbenchAcpService
     const baseRef = request.baseRef ?? 'main'
     const worktree = await createIsolatedWorktree(request.repoDir, baseRef)
     const kept = Boolean(request.keepWorktree)
+    const engine = await this.#resolveEngine(request.engine)
 
     try {
       const run = await this.runSubagent({
-        engine: request.engine || this.#config.defaultEngine || 'gemini-acp',
+        engine,
         prompt: request.prompt,
         cwd: worktree.worktreePath,
         mode: 'worktree_repair',
@@ -195,7 +250,7 @@ export function apply(ctx: Context, config: Partial<SubagentAcpConfig> = {}): vo
   })
 
   injectFn.call(ctx, ['tools'], (toolsCtx: Context) => {
-    const dispose = registerAcpTools(toolsCtx, service, config.defaultEngine ?? 'gemini-acp')
+    const dispose = registerAcpTools(toolsCtx, service, config.defaultEngine ?? 'auto')
     toolsCtx.effect(() => dispose, 'dsh-subagent-acp: tools')
   })
 

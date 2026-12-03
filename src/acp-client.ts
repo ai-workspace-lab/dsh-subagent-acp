@@ -1,4 +1,12 @@
 import {
+  ACP_AUTH_ERROR_RE,
+  DEFAULT_AUTH_TIMEOUT_MS,
+  probeAcpReadiness,
+  selectPreferredAcpAuthMethod,
+  type AcpAuthSelection,
+  type AcpReadinessProbeResult,
+} from './acp-probe.js'
+import {
   detectLocalClis,
   resolveCommandSpec,
   resolveExecutable,
@@ -21,7 +29,15 @@ import type {
   SubprocessLikeService,
 } from './types.js'
 
-export { detectLocalClis, resolveExecutable, type CliDetectOptions }
+export {
+  detectLocalClis,
+  probeAcpReadiness,
+  resolveExecutable,
+  selectPreferredAcpAuthMethod,
+  type AcpAuthSelection,
+  type AcpReadinessProbeResult,
+  type CliDetectOptions,
+}
 
 export interface AcpClientOptions extends CliDetectOptions {
   readonly subprocess?: SubprocessLikeService
@@ -165,6 +181,32 @@ async function runAcpStdio(
     })
   }
 
+  const sendRequestWithTimeout = (
+    method: string,
+    params: Record<string, unknown>,
+    ms: number,
+  ) => {
+    const id = nextId++
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      const reqTimer = setTimeout(() => {
+        pending.delete(id)
+        reject(new Error(`ACP "${method}" timed out after ${ms}ms`))
+      }, ms)
+      reqTimer.unref?.()
+      pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(reqTimer)
+          resolve(value)
+        },
+        reject: (err) => {
+          clearTimeout(reqTimer)
+          reject(err)
+        },
+      })
+      sendMessage({ jsonrpc: '2.0', id, method, params })
+    })
+  }
+
   const rejectPending = (err: Error) => {
     for (const entry of pending.values()) {
       entry.reject(err)
@@ -267,7 +309,7 @@ async function runAcpStdio(
   )
 
   try {
-    await sendRequest('initialize', {
+    const initRes = await sendRequest('initialize', {
       protocolVersion: 1,
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
@@ -276,10 +318,51 @@ async function runAcpStdio(
       clientInfo: { name: '@ai-workspace-lab/dsh-subagent-acp', version: '0.1.0' },
     })
 
-    const sessionRes = await sendRequest('session/new', {
-      cwd: request.cwd,
-      mcpServers: [],
-    })
+    const authChoice = selectPreferredAcpAuthMethod(initRes)
+    let authAttempted = false
+    if (authChoice.methodId && authChoice.isDefault) {
+      authAttempted = true
+      await sendRequestWithTimeout(
+        'authenticate',
+        { methodId: authChoice.methodId },
+        DEFAULT_AUTH_TIMEOUT_MS,
+      )
+    }
+
+    let sessionRes: Record<string, unknown>
+    try {
+      sessionRes = await sendRequest('session/new', {
+        cwd: request.cwd,
+        mcpServers: [],
+      })
+    } catch (sessionErr: unknown) {
+      const errText = sessionErr instanceof Error ? sessionErr.message : String(sessionErr)
+      if (!authAttempted && authChoice.methodId && ACP_AUTH_ERROR_RE.test(errText)) {
+        authAttempted = true
+        try {
+          await sendRequestWithTimeout(
+            'authenticate',
+            { methodId: authChoice.methodId },
+            DEFAULT_AUTH_TIMEOUT_MS,
+          )
+        } catch (authErr: unknown) {
+          const authMsg = authErr instanceof Error ? authErr.message : String(authErr)
+          if (authMsg.includes('timed out')) {
+            throw new Error(
+              `ACP auth method "${authChoice.methodId}" requires one-time interactive account sign-in in the external CLI; standard ACP does not use API keys`,
+            )
+          }
+          throw authErr
+        }
+        sessionRes = await sendRequest('session/new', {
+          cwd: request.cwd,
+          mcpServers: [],
+        })
+      } else {
+        throw sessionErr
+      }
+    }
+
     sessionId = typeof sessionRes.sessionId === 'string' ? sessionRes.sessionId : undefined
     if (!sessionId) {
       throw new Error('ACP session/new response did not include sessionId')

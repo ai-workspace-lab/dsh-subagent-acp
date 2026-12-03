@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { probeAcpReadiness } from './acp-probe.js'
 import { buildScrubbedEnv, redactSecrets } from './env-scrub.js'
 import type { AcpDetectedCli, AcpRunRequest, AcpTransportKind } from './types.js'
 
@@ -14,6 +15,7 @@ export interface CliDetectOptions {
   readonly codexAcpCommand?: string
   readonly codexCommand?: string
   readonly grokCommand?: string
+  readonly probeAcp?: boolean
 }
 
 export interface ResolvedCommandSpec {
@@ -40,6 +42,8 @@ function searchPathDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   const home = env.HOME || os.homedir()
   if (home) {
     add(path.join(home, '.local', 'bin'))
+    add(path.join(home, '.grok', 'bin'))
+    add(path.join(home, '.cargo', 'bin'))
   }
   add(path.dirname(process.execPath))
   add('/opt/homebrew/bin')
@@ -118,16 +122,16 @@ export async function detectLocalClis(
   const grokCmd = options.grokCommand ?? 'grok'
   const grokPath = resolveExecutable(grokCmd, sourceEnv)
 
-  const [geminiVersion, codexVersion] = await Promise.all([
+  const [geminiVersion, codexCliVersion, grokVersion] = await Promise.all([
     geminiPath ? readCliVersion(geminiPath, scrubbed) : Promise.resolve(undefined),
-    codexAcpPath
-      ? readCliVersion(codexAcpPath, scrubbed)
-      : codexPath
-        ? readCliVersion(codexPath, scrubbed)
-        : Promise.resolve(undefined),
+    // Never spawn codex-acp with --version because @agentclientprotocol/codex-acp enters stdio mode and blocks.
+    !codexAcpPath && codexPath
+      ? readCliVersion(codexPath, scrubbed)
+      : Promise.resolve(undefined),
+    grokPath ? readCliVersion(grokPath, scrubbed) : Promise.resolve(undefined),
   ])
 
-  return [
+  const clis: AcpDetectedCli[] = [
     {
       engine: 'gemini-acp',
       command: geminiCmd,
@@ -142,7 +146,6 @@ export async function detectLocalClis(
           command: codexAcpCmd,
           resolvedPath: codexAcpPath,
           available: true,
-          ...(codexVersion ? { version: codexVersion } : {}),
           transport: 'acp-stdio',
         }
       : {
@@ -150,7 +153,7 @@ export async function detectLocalClis(
           command: codexPath ? codexCmd : codexAcpCmd,
           ...(codexPath ? { resolvedPath: codexPath } : {}),
           available: codexPath !== undefined,
-          ...(codexVersion ? { version: codexVersion } : {}),
+          ...(codexCliVersion ? { version: codexCliVersion } : {}),
           transport: codexPath ? 'codex-exec-json' : 'acp-stdio',
         },
     {
@@ -158,10 +161,40 @@ export async function detectLocalClis(
       command: grokCmd,
       ...(grokPath ? { resolvedPath: grokPath } : {}),
       available: grokPath !== undefined,
-      ...(grokPath ? await readCliVersion(grokPath, scrubbed).then((version) => version ? { version } : {}) : {}),
+      ...(grokVersion ? { version: grokVersion } : {}),
       transport: 'acp-stdio',
     },
   ]
+
+  if (!options.probeAcp) {
+    return clis
+  }
+
+  return Promise.all(
+    clis.map(async (cli): Promise<AcpDetectedCli> => {
+      if (!cli.available || cli.transport !== 'acp-stdio') {
+        return cli
+      }
+      const spec = resolveCommandSpec(
+        {
+          engine: cli.engine,
+          command: cli.resolvedPath ?? cli.command,
+          cwd: os.tmpdir(),
+          mode: 'readonly',
+          prompt: '',
+        },
+        options,
+      )
+      const probe = await probeAcpReadiness(spec, { cwd: os.tmpdir() })
+      return {
+        ...cli,
+        ...(cli.version ?? probe.version ? { version: cli.version ?? probe.version } : {}),
+        acpReady: probe.acpReady,
+        authMethods: probe.authMethods,
+        ...(probe.reason ? { acpReason: probe.reason } : {}),
+      }
+    }),
+  )
 }
 
 export function resolveCommandSpec(

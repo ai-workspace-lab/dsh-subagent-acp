@@ -14,7 +14,9 @@ describe('env-scrub', () => {
       SSL_CERT_FILE: '/etc/ssl/cert.pem',
       NODE_EXTRA_CA_CERTS: '/etc/ssl/custom.pem',
       XDG_CONFIG_HOME: '/tmp/home/.config',
-      GEMINI_API_KEY: 'non-admin-gemini-key',
+      GEMINI_API_KEY: 'must-not-forward-api-key',
+      OPENAI_API_KEY: 'must-not-forward-openai-key',
+      CODEX_API_KEY: 'must-not-forward-codex-key',
       DSH_INTERNAL_SECRET: 'should-be-stripped',
       UNRELATED_CUSTOM_VAR: 'should-not-leak',
       VAULT_TOKEN: 'hvs.secret-vault-token',
@@ -44,7 +46,9 @@ describe('env-scrub', () => {
     expect(scrubbed.XDG_CONFIG_HOME).toBe('/tmp/home/.config')
     expect(scrubbed.SSL_CERT_FILE).toBe('/etc/ssl/cert.pem')
     expect(scrubbed.NODE_EXTRA_CA_CERTS).toBe('/etc/ssl/custom.pem')
-    expect(scrubbed.GEMINI_API_KEY).toBe('non-admin-gemini-key')
+    expect(scrubbed.GEMINI_API_KEY).toBeUndefined()
+    expect(scrubbed.OPENAI_API_KEY).toBeUndefined()
+    expect(scrubbed.CODEX_API_KEY).toBeUndefined()
     expect(scrubbed.SAFE_OVERRIDE).toBe('ok')
     expect(scrubbed.UNRELATED_CUSTOM_VAR).toBeUndefined()
     expect(scrubbed.DSH_INTERNAL_SECRET).toBeUndefined()

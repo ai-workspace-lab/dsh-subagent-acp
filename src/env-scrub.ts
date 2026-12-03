@@ -38,16 +38,10 @@ const ALLOWLIST_EXACT = new Set<string>([
   'http_proxy',
   'https_proxy',
   'no_proxy',
-  // Engine-specific non-admin auth/config (never on deny list)
-  'GEMINI_API_KEY',
-  'GOOGLE_API_KEY',
+  // Non-secret runtime config only (standard ACP uses external CLI account/OAuth sessions, NOT API keys)
   'GOOGLE_CLOUD_PROJECT',
   'GOOGLE_CLOUD_LOCATION',
-  'GOOGLE_APPLICATION_CREDENTIALS',
-  'OPENAI_API_KEY',
-  'OPENAI_BASE_URL',
   'CODEX_HOME',
-  'CODEX_API_KEY',
 ])
 
 const ALLOWLIST_PREFIXES = ['XDG_', 'LC_'] as const

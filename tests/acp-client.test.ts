@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { runAcpSubagent } from '../src/acp-client.js'
+import { probeAcpReadiness, runAcpSubagent, selectPreferredAcpAuthMethod } from '../src/acp-client.js'
 import { resolveCommandSpec } from '../src/cli-detect.js'
 import type { AcpStreamEvent } from '../src/types.js'
 
@@ -215,5 +215,170 @@ console.log(JSON.stringify({ type: 'turn.completed' }));
     expect(result.text).toBe('Codex OK sandbox=read-only prompt=check-health')
     expect(result.eventsCount).toBe(3)
     expect(events.some((e) => e.kind === 'text')).toBe(true)
+  })
+
+  it('selectPreferredAcpAuthMethod excludes API-key methods and prefers non-API-key auth', () => {
+    const grokLike = selectPreferredAcpAuthMethod({
+      authMethods: [
+        { id: 'cached_token', name: 'cached_token' },
+        { id: 'grok.com', name: 'Grok' },
+      ],
+      _meta: { defaultAuthMethodId: 'cached_token' },
+    })
+    expect(grokLike.methodId).toBe('cached_token')
+    expect(grokLike.isDefault).toBe(true)
+    expect(grokLike.nonApiKeyMethods).toEqual(['cached_token', 'grok.com'])
+
+    const geminiLike = selectPreferredAcpAuthMethod({
+      authMethods: [
+        { id: 'gemini-api-key', _meta: { 'api-key': { provider: 'google' } } },
+        { id: 'vertex-ai' },
+        { id: 'oauth-personal' },
+      ],
+    })
+    expect(geminiLike.methodId).toBe('oauth-personal')
+    expect(geminiLike.isDefault).toBe(false)
+    expect(geminiLike.nonApiKeyMethods).toEqual(['oauth-personal'])
+
+    const codexLike = selectPreferredAcpAuthMethod({
+      authMethods: [
+        { type: 'env_var', id: 'codex-api-key' },
+        { id: 'chatgpt' },
+      ],
+    })
+    expect(codexLike.methodId).toBe('chatgpt')
+    expect(codexLike.nonApiKeyMethods).toEqual(['chatgpt'])
+  })
+
+  it('calls standard ACP authenticate before session/new when defaultAuthMethodId is advertised', async () => {
+    const { dir, scriptPath } = createTempScript(
+      'mock-acp-default-auth.mjs',
+      `#!/usr/bin/env node
+import readline from 'node:readline';
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let authenticated = false;
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        authMethods: [{ id: 'cached_token' }, { id: 'grok.com' }],
+        _meta: { defaultAuthMethodId: 'cached_token', agentVersion: '1.0.98' },
+      },
+    });
+    return;
+  }
+  if (msg.method === 'authenticate') {
+    authenticated = msg.params?.methodId === 'cached_token';
+    send({ jsonrpc: '2.0', id: msg.id, result: { ok: authenticated } });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    if (!authenticated) {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Not authenticated' } });
+      return;
+    }
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-auth-1' } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: { sessionId: 'sess-auth-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'STD_AUTH_OK' } } },
+    });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+    )
+
+    const probe = await probeAcpReadiness({
+      command: scriptPath,
+      resolvedPath: scriptPath,
+      transport: 'acp-stdio',
+      args: [],
+    }, { cwd: dir })
+    expect(probe.acpReady).toBe(true)
+    expect(probe.version).toBe('1.0.98')
+    expect(probe.authMethods).toEqual(['cached_token', 'grok.com'])
+
+    const res = await runAcpSubagent({
+      engine: 'custom',
+      command: scriptPath,
+      cwd: dir,
+      mode: 'readonly',
+      prompt: 'test auth',
+    })
+    expect(res.stopReason).toBe('completed')
+    expect(res.text).toBe('STD_AUTH_OK')
+  })
+
+  it('retries session/new after ACP authenticate when initial session/new rejects with -32000', async () => {
+    const { dir, scriptPath } = createTempScript(
+      'mock-acp-retry-auth.mjs',
+      `#!/usr/bin/env node
+import readline from 'node:readline';
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let authed = false;
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        authMethods: [{ id: 'gemini-api-key', _meta: { 'api-key': {} } }, { id: 'oauth-personal' }],
+        agentInfo: { name: 'mock-gemini', version: '0.66.0' },
+      },
+    });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    if (!authed) {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'Authentication required' } });
+      return;
+    }
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'sess-oauth-1' } });
+    return;
+  }
+  if (msg.method === 'authenticate') {
+    authed = msg.params?.methodId === 'oauth-personal';
+    send({ jsonrpc: '2.0', id: msg.id, result: { ok: authed } });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: { sessionId: 'sess-oauth-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OAUTH_OK' } } },
+    });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+    )
+
+    const res = await runAcpSubagent({
+      engine: 'custom',
+      command: scriptPath,
+      cwd: dir,
+      mode: 'readonly',
+      prompt: 'check oauth',
+    })
+    expect(res.stopReason).toBe('completed')
+    expect(res.text).toBe('OAUTH_OK')
   })
 })

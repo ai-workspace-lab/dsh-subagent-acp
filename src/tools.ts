@@ -126,11 +126,15 @@ export function registerAcpTools(
   safeRegister({
     name: 'acp_readonly_run',
     description:
-      'Run an external ACP subagent (gemini-acp, codex-acp, grok-build-acp, or custom) in strict read-only inspection mode with scrubbed environment. Claude Code CLI is prohibited.',
+      'Run an external ACP subagent (auto, codex-acp, grok-build-acp, gemini-acp, or custom) in strict read-only inspection mode with scrubbed environment and standard ACP auth (no API keys). Claude Code CLI is prohibited.',
     parameters: {
       type: 'object',
       properties: {
-        engine: { type: 'string', description: 'Engine preset: gemini-acp, codex-acp, grok-build-acp, or custom; Claude Code CLI is prohibited' },
+        engine: {
+          type: 'string',
+          description:
+            'Engine preset: auto (default, picks first standard-ACP ready engine), codex-acp, grok-build-acp, gemini-acp, or custom; Claude Code CLI is prohibited',
+        },
         prompt: { type: 'string', description: 'Read-only investigation or diagnostics prompt' },
         cwd: { type: 'string', description: 'Working directory (defaults to process cwd)' },
         model: { type: 'string', description: 'Optional model override' },
@@ -159,11 +163,15 @@ export function registerAcpTools(
   safeRegister({
     name: 'acp_worktree_repair',
     description:
-      'Create an isolated temporary git worktree, run an ACP subagent in worktree_repair mode, execute verification checks, and return diffStat + check results.',
+      'Create an isolated temporary git worktree, run a standard ACP subagent (defaults to auto-selecting the first ready no-API-key engine) in worktree_repair mode, execute verification checks, and return diffStat + check results.',
     parameters: {
       type: 'object',
       properties: {
-        engine: { type: 'string', description: 'Engine preset: gemini-acp, codex-acp, grok-build-acp, or custom; Claude Code CLI is prohibited' },
+        engine: {
+          type: 'string',
+          description:
+            'Engine preset: auto (default, picks first standard-ACP ready engine), codex-acp, grok-build-acp, gemini-acp, or custom; Claude Code CLI is prohibited',
+        },
         prompt: { type: 'string', description: 'Repair task instructions' },
         repoDir: { type: 'string', description: 'Git repository directory' },
         baseRef: { type: 'string', description: 'Base git ref (defaults to main)' },
