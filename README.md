@@ -15,6 +15,11 @@ Optional standalone ACP (Agent Client Protocol) subagent plugin for **DeepSeek H
 - **Isolated Git Worktree Repair (`acp_worktree_repair`)**: Creates a temporary `git worktree` on `acp-fix/<id>` under `os.tmpdir()/dsh-acp-worktrees/` without touching the active checkout or `main`, runs the repair subagent, executes caller-specified verification `checks` inside the worktree, and returns real `diffStat`, `changedFiles`, and check exit codes.
 - **Guarded Host Status Endpoint**: Registers `GET /plugins/subagent-acp/status` protected by `webServer.verifyDesktop`.
 
+
+## Screenshots
+
+![ACP / Headless Code Agent status card in XWorkmate](assets/screenshot-1.jpg)
+
 ## Registered Tools & Services
 
 - Service: `subagentAcp` (`WorkbenchAcpService`)
