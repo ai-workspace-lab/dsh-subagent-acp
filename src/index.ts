@@ -37,9 +37,20 @@ export const name = '@ai-workspace-lab/dsh-subagent-acp'
 export const inject: string[] = []
 
 const PLUGIN_VERSION = '0.1.0'
-const SUPPORTED_ENGINES = ['gemini-acp', 'codex-acp', 'grok-build-acp', 'custom'] as const
+const SUPPORTED_ENGINES = [
+  'antigravity-acp',
+  'codex-acp',
+  'grok-build-acp',
+  'gemini-acp',
+  'custom',
+] as const
 const SUPPORTED_MODES = ['readonly', 'worktree_repair'] as const
-const AUTO_ENGINE_PRIORITY = ['codex-acp', 'grok-build-acp', 'gemini-acp'] as const
+const AUTO_ENGINE_PRIORITY = [
+  'codex-acp',
+  'antigravity-acp',
+  'grok-build-acp',
+  'gemini-acp',
+] as const
 const STATUS_CACHE_TTL_MS = 60_000
 
 export function selectRecommendedEngine(
@@ -65,6 +76,7 @@ export const Config = z.object({
   defaultEngine: z.string().default('auto'),
   defaultTimeoutMs: z.number().default(300_000),
   disposeGraceMs: z.number().default(2_000),
+  antigravityCommand: z.string().default('agy'),
   geminiCommand: z.string().default('gemini'),
   codexAcpCommand: z.string().default('codex-acp'),
   codexCommand: z.string().default('codex'),
@@ -92,6 +104,7 @@ export class WorkbenchAcpService
   #clientOptions(): AcpClientOptions {
     return {
       subprocess: this.#subprocess,
+      antigravityCommand: this.#config.antigravityCommand,
       geminiCommand: this.#config.geminiCommand,
       codexAcpCommand: this.#config.codexAcpCommand,
       codexCommand: this.#config.codexCommand,
@@ -102,6 +115,7 @@ export class WorkbenchAcpService
 
   async detectClis(probeAcp = false): Promise<AcpDetectedCli[]> {
     return detectLocalClis({
+      antigravityCommand: this.#config.antigravityCommand,
       geminiCommand: this.#config.geminiCommand,
       codexAcpCommand: this.#config.codexAcpCommand,
       codexCommand: this.#config.codexCommand,

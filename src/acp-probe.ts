@@ -17,7 +17,7 @@ export interface AcpReadinessProbeResult {
 }
 
 export const DEFAULT_AUTH_TIMEOUT_MS = 8_000
-export const DEFAULT_PROBE_TIMEOUT_MS = 5_000
+export const DEFAULT_PROBE_TIMEOUT_MS = 10_000
 
 const NON_API_KEY_AUTH_PRIORITY = [
   'cached_token',
@@ -261,6 +261,11 @@ export async function probeAcpReadiness(
     }
   } finally {
     clearTimeout(timer)
+    try {
+      handle.stdin?.end()
+    } catch {
+      // Ignore stdin close errors during probe cleanup.
+    }
     handle.terminate()
     await donePromise.catch(() => ({ exitCode: null }))
   }

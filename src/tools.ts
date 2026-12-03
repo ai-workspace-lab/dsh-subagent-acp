@@ -126,14 +126,14 @@ export function registerAcpTools(
   safeRegister({
     name: 'acp_readonly_run',
     description:
-      'Run an external ACP subagent (auto, codex-acp, grok-build-acp, gemini-acp, or custom) in strict read-only inspection mode with scrubbed environment and standard ACP auth (no API keys). Claude Code CLI is prohibited.',
+      'Run an external ACP subagent (auto, antigravity-acp, codex-acp, grok-build-acp, gemini-acp, or custom) in strict read-only inspection mode with scrubbed environment and standard ACP auth (no API keys). Claude Code CLI is prohibited.',
     parameters: {
       type: 'object',
       properties: {
         engine: {
           type: 'string',
           description:
-            'Engine preset: auto (default, picks first standard-ACP ready engine), codex-acp, grok-build-acp, gemini-acp, or custom; Claude Code CLI is prohibited',
+            'Engine preset: auto (default, picks first standard-ACP ready engine), antigravity-acp, codex-acp, grok-build-acp, gemini-acp, or custom; Claude Code CLI is prohibited',
         },
         prompt: { type: 'string', description: 'Read-only investigation or diagnostics prompt' },
         cwd: { type: 'string', description: 'Working directory (defaults to process cwd)' },
@@ -170,7 +170,7 @@ export function registerAcpTools(
         engine: {
           type: 'string',
           description:
-            'Engine preset: auto (default, picks first standard-ACP ready engine), codex-acp, grok-build-acp, gemini-acp, or custom; Claude Code CLI is prohibited',
+            'Engine preset: auto (default, picks first standard-ACP ready engine), antigravity-acp, codex-acp, grok-build-acp, gemini-acp, or custom; Claude Code CLI is prohibited',
         },
         prompt: { type: 'string', description: 'Repair task instructions' },
         repoDir: { type: 'string', description: 'Git repository directory' },
@@ -224,7 +224,7 @@ export function registerAcpSubagentProviders(
   }
 
   const disposers: Array<() => void> = []
-  for (const engine of ['gemini-acp', 'codex-acp', 'grok-build-acp'] as const) {
+  for (const engine of ['antigravity-acp', 'codex-acp', 'grok-build-acp', 'gemini-acp'] as const) {
     try {
       const maybeDispose = subagents.registerProvider({
         name: engine,

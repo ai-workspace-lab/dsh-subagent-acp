@@ -2,7 +2,12 @@
  * Shared types for `@ai-workspace-lab/dsh-subagent-acp`.
  */
 
-export type AcpPresetEngine = 'gemini-acp' | 'codex-acp' | 'grok-build-acp' | 'custom'
+export type AcpPresetEngine =
+  | 'antigravity-acp'
+  | 'gemini-acp'
+  | 'codex-acp'
+  | 'grok-build-acp'
+  | 'custom'
 export type AcpEngineId = AcpPresetEngine | (string & {})
 
 export type AcpRunMode = 'readonly' | 'worktree_repair'
@@ -54,7 +59,7 @@ export interface AcpRunResult {
 }
 
 export interface AcpDetectedCli {
-  readonly engine: 'gemini-acp' | 'codex-acp' | 'grok-build-acp'
+  readonly engine: 'antigravity-acp' | 'gemini-acp' | 'codex-acp' | 'grok-build-acp'
   readonly command: string
   readonly resolvedPath?: string
   readonly available: boolean
@@ -117,6 +122,7 @@ export interface SubagentAcpConfig {
   readonly defaultEngine?: AcpEngineId
   readonly defaultTimeoutMs?: number
   readonly disposeGraceMs?: number
+  readonly antigravityCommand?: string
   readonly geminiCommand?: string
   readonly codexAcpCommand?: string
   readonly codexCommand?: string

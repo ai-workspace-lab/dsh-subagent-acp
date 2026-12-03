@@ -89,6 +89,27 @@ function mapAcpStopReason(raw: unknown): AcpStopReason {
   return 'completed'
 }
 
+function selectSessionModeId(
+  sessionRes: Record<string, unknown>,
+  mode: AcpRunRequest['mode'],
+): string | undefined {
+  const modes =
+    sessionRes.modes && typeof sessionRes.modes === 'object'
+      ? (sessionRes.modes as Record<string, unknown>)
+      : undefined
+  if (!modes) return undefined
+  const currentModeId = typeof modes.currentModeId === 'string' ? modes.currentModeId : undefined
+  const available = Array.isArray(modes.availableModes)
+    ? (modes.availableModes as Array<unknown>)
+    : []
+  const targetMode = mode === 'readonly' ? 'plan' : 'accept-edits'
+  const hasTarget = available.some(
+    (entry) => entry && typeof entry === 'object' && (entry as Record<string, unknown>).id === targetMode,
+  )
+  if (!hasTarget || currentModeId === targetMode) return undefined
+  return targetMode
+}
+
 function pickPermissionOutcome(
   params: Record<string, unknown>,
   mode: AcpRunRequest['mode'],
@@ -366,6 +387,15 @@ async function runAcpStdio(
     sessionId = typeof sessionRes.sessionId === 'string' ? sessionRes.sessionId : undefined
     if (!sessionId) {
       throw new Error('ACP session/new response did not include sessionId')
+    }
+
+    const desiredModeId = selectSessionModeId(sessionRes, request.mode)
+    if (desiredModeId) {
+      await sendRequestWithTimeout(
+        'session/set_mode',
+        { sessionId, modeId: desiredModeId },
+        DEFAULT_AUTH_TIMEOUT_MS,
+      )
     }
 
     const promptRes = await sendRequest('session/prompt', {

@@ -381,4 +381,88 @@ rl.on('line', (line) => {
     expect(res.stopReason).toBe('completed')
     expect(res.text).toBe('OAUTH_OK')
   })
+
+  it('calls session/set_mode according to readonly vs worktree_repair when advertised by session/new', async () => {
+    const { dir, scriptPath } = createTempScript(
+      'mock-acp-set-mode.mjs',
+      `#!/usr/bin/env node
+import readline from 'node:readline';
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+let activeMode = 'default';
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'mock-agy', version: '1.5.22' },
+        authMethods: [{ id: 'oauth-personal' }],
+      },
+    });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        sessionId: 'sess-mode-1',
+        modes: {
+          currentModeId: 'default',
+          availableModes: [
+            { id: 'default', name: 'Default' },
+            { id: 'accept-edits', name: 'Accept edits' },
+            { id: 'plan', name: 'Plan' },
+          ],
+        },
+      },
+    });
+    return;
+  }
+  if (msg.method === 'session/set_mode') {
+    activeMode = String(msg.params?.modeId ?? '');
+    send({ jsonrpc: '2.0', id: msg.id, result: {} });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: 'sess-mode-1',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'MODE:' + activeMode } },
+      },
+    });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  }
+});
+`,
+    )
+
+    const readonlyRes = await runAcpSubagent({
+      engine: 'custom',
+      command: scriptPath,
+      cwd: dir,
+      mode: 'readonly',
+      prompt: 'inspect',
+    })
+    expect(readonlyRes.stopReason).toBe('completed')
+    expect(readonlyRes.text).toBe('MODE:plan')
+
+    const repairRes = await runAcpSubagent({
+      engine: 'custom',
+      command: scriptPath,
+      cwd: dir,
+      mode: 'worktree_repair',
+      prompt: 'repair',
+    })
+    expect(repairRes.stopReason).toBe('completed')
+    expect(repairRes.text).toBe('MODE:accept-edits')
+  })
 })

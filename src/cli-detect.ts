@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile)
 
 export interface CliDetectOptions {
   readonly env?: NodeJS.ProcessEnv
+  readonly antigravityCommand?: string
   readonly geminiCommand?: string
   readonly codexAcpCommand?: string
   readonly codexCommand?: string
@@ -112,17 +113,20 @@ export async function detectLocalClis(
 ): Promise<AcpDetectedCli[]> {
   const sourceEnv = options.env ?? process.env
   const scrubbed = buildScrubbedEnv(undefined, sourceEnv)
+  const antigravityCmd = options.antigravityCommand ?? 'agy'
   const geminiCmd = options.geminiCommand ?? 'gemini'
   const codexAcpCmd = options.codexAcpCommand ?? 'codex-acp'
   const codexCmd = options.codexCommand ?? 'codex'
 
+  const antigravityPath = resolveExecutable(antigravityCmd, sourceEnv)
   const geminiPath = resolveExecutable(geminiCmd, sourceEnv)
   const codexAcpPath = resolveExecutable(codexAcpCmd, sourceEnv)
   const codexPath = codexAcpPath ? undefined : resolveExecutable(codexCmd, sourceEnv)
   const grokCmd = options.grokCommand ?? 'grok'
   const grokPath = resolveExecutable(grokCmd, sourceEnv)
 
-  const [geminiVersion, codexCliVersion, grokVersion] = await Promise.all([
+  const [antigravityVersion, geminiVersion, codexCliVersion, grokVersion] = await Promise.all([
+    antigravityPath ? readCliVersion(antigravityPath, scrubbed) : Promise.resolve(undefined),
     geminiPath ? readCliVersion(geminiPath, scrubbed) : Promise.resolve(undefined),
     // Never spawn codex-acp with --version because @agentclientprotocol/codex-acp enters stdio mode and blocks.
     !codexAcpPath && codexPath
@@ -132,6 +136,14 @@ export async function detectLocalClis(
   ])
 
   const clis: AcpDetectedCli[] = [
+    {
+      engine: 'antigravity-acp',
+      command: antigravityCmd,
+      ...(antigravityPath ? { resolvedPath: antigravityPath } : {}),
+      available: antigravityPath !== undefined,
+      ...(antigravityVersion ? { version: antigravityVersion } : {}),
+      transport: 'acp-stdio',
+    },
     {
       engine: 'gemini-acp',
       command: geminiCmd,
@@ -263,6 +275,17 @@ export function resolveCommandSpec(
       resolvedPath: resolveExecutable(command, env),
       transport: 'codex-exec-json',
       args: ['exec', '--json', '--sandbox', sandbox, '-C', request.cwd, ...modelArgs, ...extraArgs, request.prompt],
+    }
+  }
+
+  if (request.engine === 'antigravity-acp') {
+    const command = request.command ?? options.antigravityCommand ?? 'agy'
+    const modeArgs = request.mode === 'readonly' ? ['--sandbox'] : []
+    return {
+      command,
+      resolvedPath: resolveExecutable(command, env),
+      transport: 'acp-stdio',
+      args: ['acp', ...modeArgs, ...extraArgs],
     }
   }
 
